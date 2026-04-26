@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>Menzil Ustası - Mağaza ve Dinamik Menzil</title>
+    <style>
+        body { text-align: center; background: #0f172a; color: white; font-family: 'Segoe UI', sans-serif; margin: 0; overflow: hidden; }
+        canvas { background: radial-gradient(circle at bottom, #1e293b 0%, #0f172a 100%); display: block; }
+        
+        /* Arayüz */
+        .header-ui { position: absolute; top: 15px; left: 50%; transform: translateX(-50%); display: flex; gap: 15px; z-index: 10; }
+        .stat-box { background: rgba(15, 23, 42, 0.9); padding: 8px 20px; border-radius: 10px; border: 2px solid #38bdf8; font-size: 18px; color: #38bdf8; font-weight: bold; }
+
+        /* Mağaza Butonu ve Menüsü */
+        #shopBtn { position: absolute; top: 15px; right: 15px; background: #fbbf24; border: none; padding: 10px 15px; border-radius: 8px; font-weight: bold; cursor: pointer; z-index: 100; }
+        #shopMenu { display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 300px; background: #1e293b; border: 3px solid #fbbf24; border-radius: 15px; padding: 20px; z-index: 101; box-shadow: 0 0 50px rgba(0,0,0,0.8); }
+        .shop-item { display: flex; justify-content: space-between; align-items: center; margin: 10px 0; padding: 10px; background: rgba(255,255,255,0.05); border-radius: 8px; }
+        
+        /* Kontroller */
+        .bottom-controls { position: absolute; bottom: 0; width: 100%; background: #1e293b; padding: 20px 0; border-top: 3px solid #38bdf8; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+        input[type=range] { width: 80%; max-width: 350px; accent-color: #38bdf8; cursor: pointer; }
+        
+        button.action-btn { background: #38bdf8; border: none; color: #0f172a; padding: 10px 30px; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 16px; }
+        .close-btn { background: #ef4444 !important; width: 100%; margin-top: 10px; color: white !important; }
+    </style>
+</head>
+<body>
+
+    <button id="shopBtn" onclick="toggleShop()">🛒 MAĞAZA</button>
+
+    <div class="header-ui">
+        <div class="stat-box">💰 <span id="coinCount">100</span></div>
+        <div class="stat-box">⭐ LVL: <span id="levelDisplay">1</span></div>
+    </div>
+
+    <div id="shopMenu">
+        <h2 style="color:#fbbf24; margin-top:0;">STİL MAĞAZASI</h2>
+        <div id="shopItems"></div>
+        <button class="action-btn close-btn" onclick="toggleShop()">KAPAT</button>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <div class="bottom-controls">
+        <div style="font-size: 16px;">AÇI: <span id="angleVal" style="color:#38bdf8; font-weight:bold;">45</span>°</div>
+        <input type="range" id="angleInput" min="5" max="85" value="45">
+        <button class="action-btn" onclick="fire()" id="fireBtn">ATEŞ ET!</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        let coins = 100;
+        let level = 1;
+        let isFlying = false;
+        let ballColor = "#38bdf8";
+        let trail = [];
+        
+        const gravity = 0.3; 
+        const fixedPower = 18; 
+
+        let ball = { x: 80, y: 0, vx: 0, vy: 0, radius: 10 };
+        let target = { x: 0, y: 0, width: 75, height: 12 };
+
+        const inventory = [
+            { id: 'cyan', name: 'Siyan', color: '#38bdf8', price: 0, owned: true },
+            { id: 'gold', name: 'Altın', color: '#fbbf24', price: 200, owned: false },
+            { id: 'lime', name: 'Neon', color: '#a3e635', price: 400, owned: false },
+            { id: 'ruby', name: 'Yakut', color: '#ef4444', price: 600, owned: false }
+        ];
+
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight - 150; 
+            initLevel();
+        }
+        window.onresize = resize;
+
+        function initLevel() {
+            const groundY = canvas.height - 50;
+            ball.y = groundY;
+            target.y = groundY;
+            
+            // Ekrana Duyarlı Menzil: Hedef her zaman ekranın %25'i ile %85'i arasında olur.
+            const minX = canvas.width * 0.25;
+            const physicsMax = ball.x + (Math.pow(fixedPower, 2) / gravity) * 0.9;
+            const maxX = Math.min(canvas.width * 0.85, physicsMax);
+
+            target.x = Math.random() * (maxX - minX) + minX;
+            
+            ball.x = 80;
+            trail = [];
+            isFlying = false;
+            document.getElementById('fireBtn').disabled = false;
+            updateUI();
+        }
+
+        function updateUI() {
+            document.getElementById('coinCount').innerText = coins;
+            document.getElementById('levelDisplay').innerText = level;
+            renderShop();
+        }
+
+        function renderShop() {
+            const container = document.getElementById('shopItems');
+            container.innerHTML = '';
+            inventory.forEach(item => {
+                const div = document.createElement('div');
+                div.className = 'shop-item';
+                let btnLabel = item.owned ? 'Seç' : `${item.price} 💰`;
+                let btnClick = item.owned ? `selectItem('${item.id}')` : `buyItem('${item.id}')`;
+                div.innerHTML = `<span style="color:${item.color}">${item.name}</span>
+                    <button class="action-btn" style="padding:5px 12px; font-size:14px;" onclick="${btnClick}" ${!item.owned && coins < item.price ? 'disabled' : ''}>${btnLabel}</button>`;
+                container.appendChild(div);
+            });
+        }
+
+        function buyItem(id) {
+            const item = inventory.find(i => i.id === id);
+            if (coins >= item.price) {
+                coins -= item.price;
+                item.owned = true;
+                updateUI();
+            }
+        }
+
+        function selectItem(id) {
+            ballColor = inventory.find(i => i.id === id).color;
+            toggleShop();
+        }
+
+        function toggleShop() {
+            const m = document.getElementById('shopMenu');
+            m.style.display = (m.style.display === 'block') ? 'none' : 'block';
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            const groundLine = canvas.height - 35;
+
+            // Hedef
+            ctx.fillStyle = "#f43f5e";
+            ctx.shadowBlur = 15; ctx.shadowColor = "#f43f5e";
+            ctx.fillRect(target.x, target.y - 12, target.width, target.height);
+            ctx.shadowBlur = 0;
+
+            // Tahmin Çizgisi
+            if (!isFlying) {
+                ctx.beginPath();
+                ctx.setLineDash([5, 8]);
+                ctx.strokeStyle = "rgba(255, 255, 255, 0.3)";
+                let tx = ball.x;
+                let ty = ball.y - ball.radius;
+                let angle = document.getElementById('angleInput').value * Math.PI / 180;
+                let tvx = Math.cos(angle) * fixedPower;
+                let tvy = -Math.sin(angle) * fixedPower;
+                for (let i = 0; i < 150; i++) {
+                    ctx.lineTo(tx, ty);
+                    tx += tvx; ty += tvy; tvy += gravity;
+                    if (ty > groundLine) break;
+                }
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
+
+            // Yol İzi (Trail)
+            if (trail.length > 1) {
+                ctx.beginPath();
+                ctx.lineWidth = 3;
+                ctx.strokeStyle = ballColor + "55";
+                for (let p of trail) ctx.lineTo(p.x, p.y);
+                ctx.stroke();
+            }
+
+            // Top
+            ctx.beginPath();
+            ctx.arc(ball.x, ball.y - ball.radius, ball.radius, 0, Math.PI*2);
+            ctx.fillStyle = ballColor;
+            ctx.shadowBlur = 10; ctx.shadowColor = ballColor;
+            ctx.fill();
+            ctx.shadowBlur = 0;
+
+            if (isFlying) {
+                trail.push({x: ball.x, y: ball.y - ball.radius});
+                ball.x += ball.vx;
+                ball.y += ball.vy;
+                ball.vy += gravity;
+
+                if (ball.x > target.x && ball.x < target.x + target.width && ball.y > target.y - 20 && ball.y < target.y) {
+                    isFlying = false;
+                    level++; coins += 50;
+                    alert("VURULDU! +50 Coin");
+                    initLevel();
+                } else if (ball.y > canvas.height + 20 || ball.x > canvas.width + 20) {
+                    isFlying = false;
+                    level = 1;
+                    alert("ISKALADIN! Başa dönülüyor.");
+                    initLevel();
+                }
+            }
+            requestAnimationFrame(draw);
+        }
+
+        function fire() {
+            if (isFlying) return;
+            const angle = document.getElementById('angleInput').value * Math.PI / 180;
+            ball.vx = Math.cos(angle) * fixedPower;
+            ball.vy = -Math.sin(angle) * fixedPower;
+            isFlying = true;
+            document.getElementById('fireBtn').disabled = true;
+        }
+
+        document.getElementById('angleInput').oninput = function() {
+            document.getElementById('angleVal').innerText = this.value;
+        };
+
+        resize();
+        draw();
+    </script>
+</body>
+</html>
